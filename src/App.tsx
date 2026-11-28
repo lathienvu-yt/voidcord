@@ -570,6 +570,7 @@ type HCaptchaWidget = {
     "error-callback"?: (error: string) => void;
     "expired-callback"?: () => void;
   }) => string | number;
+  setData?: (widgetId: string | number, data: { rqdata: string }) => void;
   remove: (widgetId: string | number) => void;
   reset: (widgetId?: string | number) => void;
 };
@@ -1473,6 +1474,9 @@ function CaptchaDialog({
         "error-callback": () => setError("The CAPTCHA widget encountered an error. Reload the challenge to try again."),
         "expired-callback": () => setError("The CAPTCHA expired. Complete it again to continue."),
       });
+      if (challenge.rq_data) {
+        window.hcaptcha.setData?.(widgetId, { rqdata: challenge.rq_data });
+      }
       widgetIdRef.current = widgetId;
       setLoading(false);
     }).catch(reason => {
@@ -1503,6 +1507,9 @@ function CaptchaDialog({
           <button type="button" className="captcha-retry" onClick={() => {
             setError("");
             window.hcaptcha?.reset(widgetIdRef.current!);
+            if (challenge.rq_data) {
+              window.hcaptcha?.setData?.(widgetIdRef.current!, { rqdata: challenge.rq_data });
+            }
           }}>Reload challenge</button>
         )}
         {!supported && <p className="captcha-support-note">This provider is not supported in VoidCord yet. Cancel, complete the requested action through Discord, then retry it here.</p>}
@@ -4722,16 +4729,59 @@ export default function App() {
     }
   };
 
-  const jumpToChannel = async (channelId: string) => {
-    let target = channels.find(channel => channel.id === channelId)
-      || activeThreads.find(t => t.id === channelId)
-      || forumThreads.find(t => t.id === channelId);
-    let targetGuild = target?.guild_id
-      ? guilds.find(guild => guild.id === target?.guild_id)
-      : selectedGuild;
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const focusMessageInView = (messageId: string) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+    setHighlightedMessageId(messageId);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMessageId(current => (current === messageId ? null : current));
+      highlightTimerRef.current = null;
+    }, 2400);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+  };
+
+  const jumpToChannel = async (channelId: string, messageId?: string, guildId?: string) => {
+    let target: DiscordChannel | undefined;
+    let targetGuild: DiscordGuild | undefined;
+    let isTargetDm = false;
+
+    if (guildId === "@me") {
+      target = dmChannels.find(channel => channel.id === channelId);
+      if (target) isTargetDm = true;
+    }
 
     if (!target) {
-      for (const guild of guilds) {
+      target = channels.find(channel => channel.id === channelId)
+        || activeThreads.find(t => t.id === channelId)
+        || forumThreads.find(t => t.id === channelId)
+        || dmChannels.find(channel => channel.id === channelId);
+      if (target && !target.guild_id && dmChannels.some(c => c.id === target!.id)) {
+        isTargetDm = true;
+      } else if (target) {
+        targetGuild = target.guild_id
+          ? guilds.find(guild => guild.id === target?.guild_id)
+          : selectedGuild ?? undefined;
+      }
+    }
+
+    if (!target && !isTargetDm) {
+      const candidateGuilds = guildId && guildId !== "@me"
+        ? [
+            ...guilds.filter(g => g.id === guildId),
+            ...guilds.filter(g => g.id !== guildId),
+          ]
+        : guilds;
+      for (const guild of candidateGuilds) {
         const cached = await readCachedAppData<{ channels: DiscordChannel[] }>(`guild-data:${guild.id}`)
           .catch(() => undefined);
         target = cached?.channels.find(channel => channel.id === channelId);
@@ -4742,15 +4792,18 @@ export default function App() {
       }
     }
 
-    if (!target && navigator.onLine) {
-      const results = await Promise.allSettled(guilds.map(guild =>
+    if (!target && !isTargetDm && navigator.onLine) {
+      const candidateGuilds = guildId && guildId !== "@me"
+        ? guilds.filter(g => g.id === guildId)
+        : guilds;
+      const results = await Promise.allSettled(candidateGuilds.map(guild =>
         invoke<DiscordChannel[]>("get_channels", { guildId: guild.id })
       ));
       for (let index = 0; index < results.length; index += 1) {
         const result = results[index];
         if (result.status !== "fulfilled") continue;
         const guildChannels = result.value;
-        const guild = guilds[index];
+        const guild = candidateGuilds[index];
         if (guildChannels.some(channel => channel.id === channelId)) {
           target = guildChannels.find(channel => channel.id === channelId);
           targetGuild = guild;
@@ -4759,17 +4812,63 @@ export default function App() {
       }
     }
 
-    if (!target || !targetGuild) {
+    if (!target || (!isTargetDm && !targetGuild)) {
       notify("That channel isn't available in your cached or accessible servers");
       return;
     }
 
-    setIsDmView(false);
-    if (selectedGuildRef.current?.id !== targetGuild.id) {
-      await selectGuild(targetGuild);
-      if (selectedGuildRef.current?.id !== targetGuild.id) return;
+    if (isTargetDm) {
+      setIsDmView(true);
+    } else {
+      setIsDmView(false);
+      if (selectedGuildRef.current?.id !== targetGuild!.id) {
+        await selectGuild(targetGuild!);
+        if (selectedGuildRef.current?.id !== targetGuild!.id) return;
+      }
     }
-    await selectChannel(target);
+
+    if (selectedChannelRef.current?.id !== target.id) {
+      await selectChannel(target);
+    }
+
+    if (!messageId) return;
+
+    const loaded = messageHistoryRef.current[target.id] || [];
+    if (loaded.some(m => m.id === messageId)) {
+      focusMessageInView(messageId);
+      return;
+    }
+
+    if (!navigator.onLine) {
+      notify("Offline: jumped to channel, but that message isn't cached");
+      return;
+    }
+
+    try {
+      const asToken = target.account_id
+        ? savedAccounts.find(account => account.user.id === target!.account_id)?.token
+        : undefined;
+      const aroundMsgs = await invoke<DiscordMessage[]>("get_messages", {
+        channelId: target.id,
+        around: messageId,
+        ...(asToken ? { asToken } : {}),
+      });
+      if (selectedChannelRef.current?.id !== target.id) return;
+      if (aroundMsgs.length > 0) {
+        const sorted = [...aroundMsgs].sort(
+          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+        );
+        messageHistoryRef.current[target.id] = sorted;
+        setMessages(sorted);
+        hasOlderMessagesRef.current = true;
+        setHasOlderMessages(true);
+        focusMessageInView(messageId);
+      } else {
+        notify("Could not find that message in this channel");
+      }
+    } catch (error) {
+      notify(`Could not jump to message: ${error}`);
+    }
   };
 
   useEffect(() => {
@@ -7422,7 +7521,7 @@ export default function App() {
               {selectedChannel?.topic && !isThreadChannel(selectedChannel) && (
                 <>
                   <div className="header-divider" />
-                  <span className="desc">
+                  <span className="desc" title={selectedChannel.topic}>
                     <DiscordMarkdown content={selectedChannel.topic} channels={channels} users={mentionUsers} onChannelClick={jumpToChannel} />
                   </span>
                 </>
@@ -7781,7 +7880,7 @@ export default function App() {
                     }
 
                     return isFirst ? (
-                      <div key={m.id} className={`message ${isMe ? "mine" : ""} ${mentionsMe ? "mentioned-you" : ""} ${m.deleted_at ? "deleted-message" : ""} msg-new`} onContextMenu={event => openContextMenu(event, { kind: "message", message: m, channel: selectedChannel! })}>
+                      <div key={m.id} data-message-id={m.id} className={`message ${isMe ? "mine" : ""} ${mentionsMe ? "mentioned-you" : ""} ${m.deleted_at ? "deleted-message" : ""} ${highlightedMessageId === m.id ? "message-highlighted" : ""} msg-new`} onContextMenu={event => openContextMenu(event, { kind: "message", message: m, channel: selectedChannel! })}>
                         <div
                           className="msg-avatar-wrap profile-trigger"
                           role="button"
@@ -7822,7 +7921,7 @@ export default function App() {
                         <MsgActions message={m} onReact={emoji => void toggleMessageReaction(selectedChannel!.id, m, emoji)} />
                       </div>
                     ) : (
-                      <div key={m.id} className={`message compact ${isMe ? "mine" : ""} ${mentionsMe ? "mentioned-you" : ""} ${m.deleted_at ? "deleted-message" : ""}`} onContextMenu={event => openContextMenu(event, { kind: "message", message: m, channel: selectedChannel! })}>
+                      <div key={m.id} data-message-id={m.id} className={`message compact ${isMe ? "mine" : ""} ${mentionsMe ? "mentioned-you" : ""} ${m.deleted_at ? "deleted-message" : ""} ${highlightedMessageId === m.id ? "message-highlighted" : ""}`} onContextMenu={event => openContextMenu(event, { kind: "message", message: m, channel: selectedChannel! })}>
                         <span className="compact-ts">{formatTimestamp(m.timestamp)}</span>
                         <div className="msg-body">
                           {m.deleted_at && <span className="deleted-message-label">DELETED</span>}

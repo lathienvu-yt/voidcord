@@ -1,11 +1,15 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering as AtomicOrdering},
+        Arc, Mutex, OnceLock,
+    },
 };
 
 const MAX_LOG_LINES: usize = 2_000;
 
 static LOG_LINES: OnceLock<Arc<Mutex<VecDeque<String>>>> = OnceLock::new();
+static LOG_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn log_lines() -> Arc<Mutex<VecDeque<String>>> {
     LOG_LINES
@@ -14,6 +18,9 @@ fn log_lines() -> Arc<Mutex<VecDeque<String>>> {
 }
 
 pub fn append_logs(lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
     match log_lines().lock() {
         Ok(mut log_lines) => {
             for line in lines {
@@ -22,6 +29,7 @@ pub fn append_logs(lines: &[String]) {
             while log_lines.len() > MAX_LOG_LINES {
                 log_lines.pop_front();
             }
+            LOG_SEQ.fetch_add(1, AtomicOrdering::Release);
         }
         Err(error) => log::error!("GPUI console log buffer lock poisoned: {error}"),
     }
@@ -29,10 +37,10 @@ pub fn append_logs(lines: &[String]) {
 
 #[cfg(windows)]
 mod windows {
-    use super::{log_lines, VecDeque};
+    use super::{log_lines, VecDeque, LOG_SEQ};
     use gpui::{
-        div, prelude::*, px, rgb, size, App, Application, Bounds, Context, Render, Timer,
-        TitlebarOptions, Window, WindowBounds, WindowOptions,
+        div, prelude::*, px, rgb, size, App, Application, Bounds, Context, Render, ScrollHandle,
+        Timer, TitlebarOptions, Window, WindowBounds, WindowOptions,
     };
     use std::{
         sync::{
@@ -55,10 +63,19 @@ mod windows {
 
     struct ConsoleView {
         lines: Arc<Mutex<VecDeque<String>>>,
+        scroll_handle: ScrollHandle,
+        auto_scroll: bool,
+        last_seq: u64,
     }
 
     impl Render for ConsoleView {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let current_seq = LOG_SEQ.load(Ordering::Acquire);
+            if self.auto_scroll && current_seq != self.last_seq {
+                self.scroll_handle.scroll_to_bottom();
+                self.last_seq = current_seq;
+            }
+
             let output = match self.lines.lock() {
                 Ok(lines) => lines.iter().cloned().collect::<Vec<_>>().join("\n"),
                 Err(_) => "The Rust log buffer is unavailable.".to_owned(),
@@ -75,12 +92,52 @@ mod windows {
                         .w_full()
                         .flex()
                         .items_center()
+                        .gap_2()
                         .px_3()
                         .bg(rgb(0x24212e))
                         .text_sm()
                         .text_color(rgb(0xe4e1eb))
                         .child("VoidCord Rust Console · GPUI prototype")
                         .child(div().flex_1())
+                        .child(
+                            div()
+                                .id("follow-button")
+                                .px_2()
+                                .py_1()
+                                .bg(if self.auto_scroll {
+                                    rgb(0x4c4373)
+                                } else {
+                                    rgb(0x373343)
+                                })
+                                .rounded_sm()
+                                .child(if self.auto_scroll {
+                                    "Follow: ON"
+                                } else {
+                                    "Follow: OFF"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.auto_scroll = !this.auto_scroll;
+                                    if this.auto_scroll {
+                                        this.scroll_handle.scroll_to_bottom();
+                                        this.last_seq = LOG_SEQ.load(Ordering::Acquire);
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("latest-button")
+                                .px_2()
+                                .py_1()
+                                .bg(rgb(0x373343))
+                                .rounded_sm()
+                                .child("Latest")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.scroll_handle.scroll_to_bottom();
+                                    this.last_seq = LOG_SEQ.load(Ordering::Acquire);
+                                    cx.notify();
+                                })),
+                        )
                         .child(
                             div()
                                 .id("hide-button")
@@ -106,6 +163,7 @@ mod windows {
                         .flex_1()
                         .w_full()
                         .overflow_y_scroll()
+                        .track_scroll(&self.scroll_handle)
                         .px_3()
                         .py_2()
                         .text_size(px(12.0))
@@ -155,7 +213,16 @@ mod windows {
                         },
                         {
                             let lines = lines.clone();
-                            move |_, cx| cx.new(|_| ConsoleView { lines })
+                            move |_, cx| {
+                                let scroll_handle = ScrollHandle::new();
+                                scroll_handle.scroll_to_bottom();
+                                cx.new(|_| ConsoleView {
+                                    lines,
+                                    scroll_handle,
+                                    auto_scroll: true,
+                                    last_seq: 0,
+                                })
+                            }
                         },
                     );
                     if let Err(error) = window_result {

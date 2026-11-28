@@ -934,6 +934,36 @@ impl DiscordRouter {
         Ok(())
     }
 
+    /// Join a guild via invite code. `perform_rest` attaches `X-Context-Properties`
+    /// for `POST invites/*` and handles rate limits + captcha challenges.
+    /// `session_id` is only included when the gateway is connected (omitting it
+    /// avoids sending an empty string which Discord rejects with 400).
+    pub async fn join_invite(&self, code: &str) -> Result<Value, DiscordError> {
+        let session_id = {
+            let session = self.gateway_session.lock().await;
+            session
+                .session_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        };
+        let has_session_id = session_id.is_some();
+        let body = match session_id {
+            Some(id) => serde_json::json!({ "session_id": id }),
+            None => serde_json::json!({}),
+        };
+        log::info!(
+            "join_invite: code={code}, has_session_id={has_session_id}"
+        );
+        self.rest(
+            AccountIdentity::Primary,
+            Method::POST,
+            &format!("invites/{code}"),
+            Some(body),
+        )
+        .await
+    }
+
     pub async fn rest(
         &self,
         identity: AccountIdentity,
@@ -1295,6 +1325,16 @@ impl DiscordRouter {
                 if let Some(installation_id) = self.client_environment.installation_id() {
                     request = request.header("x-installation-id", installation_id);
                 }
+                if method == Method::POST && request_path.starts_with("invites/") {
+                    use base64::{engine::general_purpose::STANDARD, Engine as _};
+                    let context_props = STANDARD.encode(r#"{"location":"Join Guild"}"#);
+                    log::info!(
+                        "POST {} using candidate idx={idx}/{candidate_count}, is_bot={}",
+                        log_path,
+                        token.is_bot()
+                    );
+                    request = request.header("X-Context-Properties", context_props);
+                }
                 if let Some((captcha_key, rq_token, session_id)) = &captcha {
                     request = request.header("X-Captcha-Key", captcha_key);
                     if let Some(rq_token) = rq_token {
@@ -1331,7 +1371,8 @@ impl DiscordRouter {
 
                 let status = response.status();
                 let is_current_user_route = path.split('?').next() == Some("users/@me");
-                if status == StatusCode::UNAUTHORIZED
+                let is_invite_route = path.starts_with("invites/");
+                if (status == StatusCode::UNAUTHORIZED && !is_invite_route)
                     || (status == StatusCode::FORBIDDEN && is_current_user_route)
                 {
                     self.record_credential_health(token.0.as_ref(), false).await;
@@ -1342,6 +1383,7 @@ impl DiscordRouter {
                     path.starts_with("applications/") && path.contains("/commands");
                 if (status == StatusCode::UNAUTHORIZED
                     || (status == StatusCode::FORBIDDEN && !is_application_command_route))
+                    && !is_invite_route
                     && idx + 1 < candidate_count
                 {
                     if quiet_auth_failure {
@@ -1507,6 +1549,7 @@ impl DiscordRouter {
         if !status.is_success() {
             let response_json = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
             if status == StatusCode::TOO_MANY_REQUESTS
+                || path.starts_with("invites/")
                 || (!quiet_auth_failure
                     && matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND))
             {
@@ -1589,6 +1632,8 @@ impl DiscordRouter {
                 );
             }
             let body = serde_json::from_slice::<DiscordErrorBody>(&bytes)
+                .ok()
+                .filter(|e| e.message.is_some() || e.code.is_some())
                 .map(|e| {
                     format!(
                         "{} (Discord code {:?})",
@@ -1596,7 +1641,7 @@ impl DiscordRouter {
                         e.code
                     )
                 })
-                .unwrap_or_else(|_| String::from_utf8_lossy(&bytes).into_owned());
+                .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
             return Err(DiscordError::Http { status, body });
         }
         if bytes.is_empty() {

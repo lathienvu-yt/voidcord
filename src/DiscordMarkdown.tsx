@@ -6,7 +6,24 @@ interface DiscordMarkdownProps {
   content: string;
   channels?: DiscordChannel[];
   users?: DiscordUser[];
-  onChannelClick?: (channelId: string) => void;
+  onChannelClick?: (channelId: string, messageId?: string, guildId?: string) => void;
+}
+
+const DISCORD_LINK_REGEX = /^https?:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(@me|\d+)\/(\d+)(?:\/(\d+))?\/?(?:[?#].*)?$/i;
+
+export function parseDiscordLink(rawUrl: string): { guildId: string; channelId: string; messageId?: string } | null {
+  let candidate = rawUrl.trim();
+  if (candidate.startsWith("<") && candidate.endsWith(">")) {
+    candidate = candidate.slice(1, -1).trim();
+  }
+  candidate = candidate.replace(/[.,!?;]+$/, "");
+  const match = candidate.match(DISCORD_LINK_REGEX);
+  if (!match) return null;
+  return {
+    guildId: match[1],
+    channelId: match[2],
+    messageId: match[3] || undefined,
+  };
 }
 
 export function DiscordMarkdown({ content, channels, users, onChannelClick }: DiscordMarkdownProps) {
@@ -40,7 +57,15 @@ export function DiscordMarkdown({ content, channels, users, onChannelClick }: Di
   };
   const linkHandlers = {
     onClick: (event: React.MouseEvent<HTMLAnchorElement>, url: string) => {
-      event.preventDefault(); event.stopPropagation(); void openExternalLink(url);
+      event.preventDefault();
+      event.stopPropagation();
+      const discordTarget = onChannelClick ? parseDiscordLink(url) : null;
+      if (discordTarget && onChannelClick) {
+        setLinkMenu(null);
+        onChannelClick(discordTarget.channelId, discordTarget.messageId, discordTarget.guildId);
+        return;
+      }
+      void openExternalLink(url);
     },
     onContextMenu: (event: React.MouseEvent<HTMLAnchorElement>, url: string) => {
       event.preventDefault(); event.stopPropagation();
@@ -377,19 +402,40 @@ export function renderInline(
     }
     // Raw URL https://...
     else if (/^https?:\/\//.test(token)) {
-      result.push(
-        <a
-          key={`rawurl-${match.index}`}
-          href={token}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="d-link"
-          onClick={event => onLinkClick?.(event, token)}
-          onContextMenu={event => onLinkContextMenu?.(event, token)}
-        >
-          {token}
-        </a>
-      );
+      const discordTarget = parseDiscordLink(token);
+      if (discordTarget) {
+        const targetChannel = channels?.find(c => c.id === discordTarget.channelId);
+        const baseLabel = discordTarget.guildId === "@me"
+          ? (targetChannel?.name || "Direct Message")
+          : `#${targetChannel?.name || discordTarget.channelId}`;
+        const label = discordTarget.messageId ? `${baseLabel} › 💬` : baseLabel;
+        result.push(
+          <a
+            key={`rawurl-${match.index}`}
+            href={token}
+            className="d-mention d-channel-mention"
+            title={token}
+            onClick={event => onLinkClick?.(event, token)}
+            onContextMenu={event => onLinkContextMenu?.(event, token)}
+          >
+            {label}
+          </a>
+        );
+      } else {
+        result.push(
+          <a
+            key={`rawurl-${match.index}`}
+            href={token}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="d-link"
+            onClick={event => onLinkClick?.(event, token)}
+            onContextMenu={event => onLinkContextMenu?.(event, token)}
+          >
+            {token}
+          </a>
+        );
+      }
     }
     // Spoiler ||...||
     else if (token.startsWith("||") && token.endsWith("||") && token.length >= 4) {

@@ -930,12 +930,20 @@ input, textarea { font-family: inherit; }
   padding: 0 12px 0 14px;
   box-shadow: 0 1px 0 rgba(0,0,0,0.2);
   gap: 8px;
+  overflow: hidden;
 }
-.header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 1; }
+.header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; overflow: hidden; }
 .header-left svg { color: var(--text-muted); flex-shrink: 0; }
 .channel-name { font-size: 15px; font-weight: 700; color: var(--text-primary); flex-shrink: 0; }
 .header-divider { width: 1px; height: 18px; background: rgba(255,255,255,0.12); flex-shrink: 0; }
-.desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desc {
+  font-size: 12px; line-height: 18px; max-height: 18px;
+  color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; flex: 1;
+}
+.desc p, .desc div { display: inline; margin: 0; }
+.desc br { display: none; }
 .header-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .icon-btn {
   width: 28px; height: 28px;
@@ -1237,6 +1245,11 @@ input, textarea { font-family: inherit; }
 .msg-text { font-size: var(--chat-font-size, 14px); color: var(--text-secondary); line-height: 1.6; word-break: break-word; }
 .message.mine .msg-text { color: #ccc8e8; }
 .deleted-message .msg-text { color: #ed4245 !important; }
+.message.message-highlighted {
+  background: rgba(88, 101, 242, 0.18);
+  box-shadow: inset 2px 0 0 #5865f2;
+  transition: background 0.4s ease;
+}
 .deleted-message-label { display: inline-flex; margin: 0 0 4px 6px; padding: 2px 5px; border: 1px solid rgba(237,66,69,.35); border-radius: 4px; color: #ed4245; font-size: 9px; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
 .deleted-message .msg-actions { display: none; }
 

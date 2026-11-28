@@ -666,12 +666,7 @@ pub async fn join_guild_invite(
     }
     state
         .router
-        .rest(
-            AccountIdentity::Primary,
-            Method::POST,
-            &format!("invites/{code}"),
-            Some(json!({})),
-        )
+        .join_invite(code)
         .await
         .map_err(map_err)
 }
@@ -839,10 +834,13 @@ pub async fn get_message(
 pub async fn get_messages(
     channel_id: String,
     before: Option<String>,
+    around: Option<String>,
     as_token: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
-    let path = if let Some(b) = before {
+    let path = if let Some(a) = around {
+        format!("channels/{channel_id}/messages?limit=50&around={a}")
+    } else if let Some(b) = before {
         format!("channels/{channel_id}/messages?limit=50&before={b}")
     } else {
         format!("channels/{channel_id}/messages?limit=50")
@@ -4121,4 +4119,43 @@ pub async fn get_or_create_guild_invite(
         .filter(|code| !code.is_empty())
         .map(str::to_owned)
         .ok_or_else(|| "Discord created no invite code in its response".to_owned())
+}
+
+/// Fetch the member verification (membership screening) form for a guild.
+/// Returns the form fields the user must accept before gaining full access.
+#[tauri::command]
+pub async fn get_member_verification(
+    guild_id: String,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    state
+        .router
+        .rest(
+            AccountIdentity::Primary,
+            Method::GET,
+            &format!("guilds/{guild_id}/member-verification?with_guild=false"),
+            None,
+        )
+        .await
+        .map_err(map_err)
+}
+
+/// Submit the member verification (membership screening) form for a guild.
+/// `form_fields` should be an array of `{ field_type: "TERMS", response: true }` objects.
+#[tauri::command]
+pub async fn submit_member_verification(
+    guild_id: String,
+    form_fields: Value,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    state
+        .router
+        .rest(
+            AccountIdentity::Primary,
+            Method::PUT,
+            &format!("guilds/{guild_id}/requests/@me"),
+            Some(json!({ "form_fields": form_fields })),
+        )
+        .await
+        .map_err(map_err)
 }

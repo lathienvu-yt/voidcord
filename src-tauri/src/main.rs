@@ -398,6 +398,8 @@ fn main() {
             commands::delete_secure_token,
             commands::get_or_create_guild_invite,
             commands::pick_vcc_file,
+            commands::get_member_verification,
+            commands::submit_member_verification,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run VoidCord");
