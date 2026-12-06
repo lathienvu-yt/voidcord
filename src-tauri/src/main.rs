@@ -165,15 +165,39 @@ fn main() {
         trace_env_raw.trim().to_ascii_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
     );
-    eprintln!(
-        "[BOOT] VOIDCORD_TRACE_NETWORK={} => verbose_payload_logging={}",
-        trace_env_raw, verbose_network_trace
-    );
-    log::set_max_level(if verbose_network_trace {
+    let requested_log_level = std::env::var("VOIDCORD_LOG_LEVEL").ok();
+    let configured_log_level = requested_log_level
+        .as_deref()
+        .map(|value| value.trim().to_ascii_lowercase());
+    let parsed_log_level = configured_log_level.as_deref().and_then(|value| match value {
+        "off" => Some(log::LevelFilter::Off),
+        "error" => Some(log::LevelFilter::Error),
+        "warn" | "warning" => Some(log::LevelFilter::Warn),
+        "info" => Some(log::LevelFilter::Info),
+        "debug" => Some(log::LevelFilter::Debug),
+        "trace" => Some(log::LevelFilter::Trace),
+        _ => None,
+    });
+    let log_level = if verbose_network_trace {
         log::LevelFilter::Debug
     } else {
-        log::LevelFilter::Info
-    });
+        parsed_log_level.unwrap_or(if cfg!(debug_assertions) {
+            log::LevelFilter::Debug
+        } else {
+            log::LevelFilter::Info
+        })
+    };
+    eprintln!(
+        "[BOOT] VOIDCORD_TRACE_NETWORK={} => verbose_payload_logging={}; Rust log level={log_level:?}",
+        trace_env_raw, verbose_network_trace
+    );
+    if configured_log_level.is_some() && parsed_log_level.is_none() {
+        eprintln!(
+            "[BOOT] Ignoring invalid VOIDCORD_LOG_LEVEL={}; expected off, error, warn, info, debug, or trace",
+            requested_log_level.as_deref().unwrap_or_default()
+        );
+    }
+    log::set_max_level(log_level);
     if verbose_network_trace {
         log::warn!("Verbose network tracing enabled; payloads are redacted and bounded, but message content and other private data may still appear in local logs.");
     }

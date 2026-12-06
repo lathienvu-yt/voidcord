@@ -81,6 +81,10 @@ type VoiceHandshake = {
   endpoint?: string;
   token?: string;
   connecting: boolean;
+  voiceStateReceived: boolean;
+  voiceServerReceived: boolean;
+  tearingDown: boolean;
+  locallyRequested: boolean;
 };
 type SafetyClassification = {
   id: string;
@@ -1244,6 +1248,8 @@ function LoginScreen({ onLogin }: { onLogin: (user: DiscordUser, accounts: Saved
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [captchaPrompt, setCaptchaPrompt] = useState<CaptchaPromptState | null>(null);
+  const [memberVerificationGuild, setMemberVerificationGuild] = useState<{ id: string; name: string } | null>(null);
+  const [pendingVerificationGuild, setPendingVerificationGuild] = useState<{ id: string; name: string } | null>(null);
   const [mfa, setMfa] = useState<PasswordLoginResponse | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaType, setMfaType] = useState<"totp" | "backup">("totp");
@@ -1538,6 +1544,8 @@ function AccountSwitcher({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [captchaPrompt, setCaptchaPrompt] = useState<CaptchaPromptState | null>(null);
+  const [memberVerificationGuild, setMemberVerificationGuild] = useState<{ id: string; name: string } | null>(null);
+  const [pendingVerificationGuild, setPendingVerificationGuild] = useState<{ id: string; name: string } | null>(null);
   const [passwordLoginOpen, setPasswordLoginOpen] = useState(false);
 
   const authenticate = async (candidate: string) => {
@@ -1979,6 +1987,8 @@ export default function App() {
   const [mediaZoomOrigin, setMediaZoomOrigin] = useState("50% 50%");
   const [mediaLens, setMediaLens] = useState<MediaLensState | null>(null);
   const [captchaPrompt, setCaptchaPrompt] = useState<CaptchaPromptState | null>(null);
+  const [memberVerificationGuild, setMemberVerificationGuild] = useState<{ id: string; name: string } | null>(null);
+  const [pendingVerificationGuild, setPendingVerificationGuild] = useState<{ id: string; name: string } | null>(null);
   const [mediaLensActive, setMediaLensActive] = useState(false);
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
@@ -2118,7 +2128,15 @@ export default function App() {
         return await tauriInvoke<T>(name, payload);
       } catch (error) {
         const challenge = parseCaptchaChallenge(error);
-        if (!challenge) throw error;
+        if (!challenge) {
+          if (String(error).includes("50009") && selectedGuildRef.current) {
+            setMemberVerificationGuild({
+              id: selectedGuildRef.current.id,
+              name: selectedGuildRef.current.name,
+            });
+          }
+          throw error;
+        }
         return new Promise<T>((resolve, reject) => {
           const onCancel = () => {
             setCaptchaPrompt(current => current?.challenge.request_id === challenge.request_id ? null : current);
@@ -2142,6 +2160,17 @@ export default function App() {
     (applicationId: string) => invoke<{ name?: string; icon?: string | null }>("get_rpc_application", { applicationId }),
     [invoke],
   );
+
+  useEffect(() => {
+    const onVerificationRequired = (event: Event) => {
+      const guildId = (event as CustomEvent<{ guildId?: string }>).detail?.guildId;
+      if (!guildId) return;
+      const guild = guilds.find(g => g.id === guildId) || (selectedGuildRef.current?.id === guildId ? selectedGuildRef.current : null);
+      setMemberVerificationGuild({ id: guildId, name: guild?.name || "this server" });
+    };
+    window.addEventListener("voidcord:member-verification-required", onVerificationRequired);
+    return () => window.removeEventListener("voidcord:member-verification-required", onVerificationRequired);
+  }, [guilds]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -2406,6 +2435,7 @@ export default function App() {
     if (
       !me?.id
       || !handshake
+      || handshake.tearingDown
       || handshake.connecting
       || !handshake.sessionId
       || !handshake.endpoint
@@ -2463,6 +2493,10 @@ export default function App() {
       serverId,
       channelId: channel.id,
       connecting: false,
+      voiceStateReceived: false,
+      voiceServerReceived: false,
+      tearingDown: false,
+      locallyRequested: true,
     };
     setActiveVoiceChannel(channel);
     setVoiceStatus("connecting");
@@ -2479,6 +2513,23 @@ export default function App() {
         selfMute: micMuted,
         selfDeaf: deafened,
       });
+      window.setTimeout(() => {
+        const current = voiceHandshakeRef.current;
+        if (
+          current?.attempt !== attempt
+          || current.connecting
+          || (current.sessionId && current.endpoint && current.token)
+        ) return;
+
+        const missing = [
+          !current.voiceStateReceived && "VOICE_STATE_UPDATE",
+          !current.voiceServerReceived && "VOICE_SERVER_UPDATE",
+        ].filter(Boolean);
+        const message = `Discord voice handshake timed out. Missing ${missing.join(" and ") || "required voice data"}; the app did not receive it from the Gateway.`;
+        setVoiceStatus("failed");
+        setVoiceStatusMessage(message);
+        notify(message);
+      }, 20_000);
     } catch (error) {
       if (voiceHandshakeRef.current?.attempt !== attempt) return;
       voiceHandshakeRef.current = null;
@@ -3599,6 +3650,57 @@ export default function App() {
       }
       const handshake = voiceHandshakeRef.current;
       const eventGuildId = payload?.guild_id == null ? null : String(payload.guild_id);
+      const eventChannelId = payload?.channel_id == null ? null : String(payload.channel_id);
+      if (
+        handshake
+        && !handshake.locallyRequested
+        && payload?.user_id === gatewayListenerStateRef.current.me?.id
+        && (eventGuildId !== handshake.guildId || eventChannelId !== handshake.channelId)
+      ) {
+        const attempt = ++voiceAttemptRef.current;
+        if (!eventChannelId) {
+          voiceHandshakeRef.current = null;
+          setActiveVoiceChannel(null);
+          setVoiceStatus("disconnected");
+          setVoiceStatusMessage("Your account left voice from another device");
+          void invoke("disconnect_voice").catch(error => {
+            console.error("Could not stop the old local voice session:", error);
+          });
+          return;
+        }
+
+        const movedChannel = [
+          ...gatewayListenerStateRef.current.channels,
+          ...gatewayListenerStateRef.current.dmChannels,
+        ].find(channel => channel.id === eventChannelId);
+        const movedHandshake: VoiceHandshake = {
+          attempt,
+          guildId: eventGuildId,
+          serverId: eventGuildId || eventChannelId,
+          channelId: eventChannelId,
+          sessionId: typeof payload.session_id === "string" ? payload.session_id : undefined,
+          connecting: false,
+          voiceStateReceived: typeof payload.session_id === "string" && !!payload.session_id,
+          voiceServerReceived: false,
+          tearingDown: true,
+          locallyRequested: false,
+        };
+        voiceHandshakeRef.current = movedHandshake;
+        setActiveVoiceChannel(movedChannel || null);
+        setVoiceStatus("connecting");
+        setVoiceStatusMessage("Synchronizing voice after a move from another device…");
+        void invoke("disconnect_voice").then(() => {
+          if (voiceHandshakeRef.current?.attempt !== attempt) return;
+          movedHandshake.tearingDown = false;
+          void gatewayListenerStateRef.current.connectVoiceFromGateway();
+        }).catch(error => {
+          if (voiceHandshakeRef.current?.attempt !== attempt) return;
+          movedHandshake.tearingDown = false;
+          setVoiceStatus("failed");
+          setVoiceStatusMessage(`Could not reset the previous voice session: ${String(error)}`);
+        });
+        return;
+      }
       if (
         !handshake
         || payload?.user_id !== gatewayListenerStateRef.current.me?.id
@@ -3606,6 +3708,8 @@ export default function App() {
         || String(payload?.channel_id || "") !== handshake.channelId
       ) return;
       if (typeof payload.session_id === "string" && payload.session_id) {
+        handshake.locallyRequested = false;
+        handshake.voiceStateReceived = true;
         handshake.sessionId = payload.session_id;
         void gatewayListenerStateRef.current.connectVoiceFromGateway();
       }
@@ -3626,6 +3730,7 @@ export default function App() {
         && typeof payload.token === "string"
         && payload.token
       ) {
+        handshake.voiceServerReceived = true;
         handshake.endpoint = payload.endpoint;
         handshake.token = payload.token;
         void gatewayListenerStateRef.current.connectVoiceFromGateway();
@@ -4204,6 +4309,7 @@ export default function App() {
     setOlderMessagesLoading(false);
     setHasOlderMessages(false);
     setIsDmView(false);
+    setPendingVerificationGuild(null);
     setSelectedGuild(guild);
     selectedGuildRef.current = guild;
     // Fetch the authoritative guild payload (including premium_tier) as soon
@@ -4296,8 +4402,12 @@ export default function App() {
         console.warn("Could not load guild roles for channel permissions", rolesResult.reason);
       }
       if (currentMemberResult.status === "fulfilled") {
-        const roles = currentMemberResult.value?.roles || [];
+        const memberData = currentMemberResult.value as { roles?: string[]; pending?: boolean } | undefined;
+        const roles = memberData?.roles || [];
         currentGuildMemberRolesRef.current = roles;
+        if (memberData?.pending) {
+          setPendingVerificationGuild({ id: guild.id, name: guild.name });
+        }
       } else {
         console.warn("Could not load current member roles for channel permissions", currentMemberResult.reason);
       }
@@ -7478,6 +7588,59 @@ export default function App() {
         ) : (
         /* Chat Area */
         <section className="chat-area">
+          {!isDmView && pendingVerificationGuild && selectedGuild?.id === pendingVerificationGuild.id && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                padding: "8px 16px",
+                background: "#00376b",
+                color: "#fff",
+                fontSize: 13,
+                fontWeight: 500,
+                position: "relative",
+                flexShrink: 0,
+              }}
+            >
+              <span>You must complete a few more steps before you can start talking in this server.</span>
+              <button
+                type="button"
+                onClick={() => setMemberVerificationGuild(pendingVerificationGuild)}
+                style={{
+                  background: "#fff",
+                  color: "#00376b",
+                  border: "none",
+                  borderRadius: 4,
+                  padding: "4px 12px",
+                  fontWeight: 600,
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                Complete
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss verification banner"
+                onClick={() => setPendingVerificationGuild(null)}
+                style={{
+                  position: "absolute",
+                  right: 12,
+                  background: "transparent",
+                  border: "none",
+                  color: "#fff",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  opacity: 0.85,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
           <div className="channel-header">
             <div className="header-left">
               {isThreadChannel(selectedChannel) ? (
@@ -9935,6 +10098,21 @@ export default function App() {
           }}
         />
       )}
+      {memberVerificationGuild && (
+        <MemberVerificationModal
+          guildId={memberVerificationGuild.id}
+          guildName={memberVerificationGuild.name}
+          invoke={invoke}
+          onClose={() => setMemberVerificationGuild(null)}
+          onVerified={() => {
+            const targetGuild = guilds.find(g => g.id === memberVerificationGuild.id) || selectedGuild;
+            setMemberVerificationGuild(null);
+            setPendingVerificationGuild(null);
+            notify(`Verification completed for ${memberVerificationGuild.name}`);
+            if (targetGuild) void selectGuild(targetGuild, selectedChannel?.id);
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -10750,4 +10928,139 @@ function GuildIcon({ guild }: { guild: DiscordGuild }) {
   }
 
   return <img src={iconUrl} alt={guild.name} onError={() => setHasError(true)} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />;
+}
+
+interface MemberVerificationField {
+  field_type: string;
+  label?: string;
+  description?: string;
+  required?: boolean;
+  values?: string[];
+  response?: boolean | string;
+}
+
+interface MemberVerificationForm {
+  version?: string;
+  description?: string;
+  form_fields?: MemberVerificationField[];
+}
+
+function MemberVerificationModal({
+  guildId,
+  guildName,
+  invoke,
+  onClose,
+  onVerified,
+}: {
+  guildId: string;
+  guildName: string;
+  invoke: <T,>(command: string, args?: Record<string, unknown>) => Promise<T>;
+  onClose: () => void;
+  onVerified: () => void;
+}) {
+  const [form, setForm] = useState<MemberVerificationForm | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    void invoke<MemberVerificationForm>("get_member_verification", { guildId })
+      .then(data => {
+        if (!cancelled) {
+          setForm(data);
+          setLoading(false);
+        }
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setError(String(err));
+          setLoading(false);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [guildId, invoke]);
+
+  const handleSubmit = async () => {
+    if (!form) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const fields = (form.form_fields || []).map(field => ({
+        ...field,
+        response: field.field_type === "TERMS" ? accepted : field.response ?? true,
+      }));
+      await invoke("submit_member_verification", {
+        guildId,
+        formFields: fields,
+      });
+      onVerified();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="captcha-backdrop" onClick={onClose}>
+      <section
+        className="captcha-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="member-verification-title"
+        onClick={e => e.stopPropagation()}
+        style={{ maxWidth: 480, textAlign: "left" }}
+      >
+        <div className="captcha-dialog-icon"><ShieldCheck size={22} /></div>
+        <h2 id="member-verification-title" style={{ textAlign: "center" }}>Server Verification — {guildName}</h2>
+        {loading && (
+          <div className="captcha-loading"><Loader2 size={18} className="spinning" /> Loading verification rules…</div>
+        )}
+        {!loading && form && (
+          <>
+            {form.description && <p style={{ fontSize: 13, opacity: 0.85 }}>{form.description}</p>}
+            <div style={{ maxHeight: 260, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, margin: "8px 0" }}>
+              {(form.form_fields || []).map((field, idx) => (
+                <div key={idx} style={{ background: "rgba(255,255,255,0.04)", padding: "10px 12px", borderRadius: 8, fontSize: 13 }}>
+                  {field.label && <div style={{ fontWeight: 600, marginBottom: 4 }}>{field.label}</div>}
+                  {field.description && <div style={{ opacity: 0.85, marginBottom: 6 }}>{field.description}</div>}
+                  {Array.isArray(field.values) && field.values.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
+                      {field.values.map((rule, rIdx) => (
+                        <li key={rIdx} style={{ opacity: 0.9 }}>{rule}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", margin: "6px 0 12px" }}>
+              <input
+                type="checkbox"
+                checked={accepted}
+                onChange={e => setAccepted(e.target.checked)}
+              />
+              <span>I have read and agree to the server rules</span>
+            </label>
+          </>
+        )}
+        {error && <div className="captcha-error" role="alert">{error}</div>}
+        <div className="captcha-actions" style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button type="button" onClick={onClose} disabled={submitting}>Cancel</button>
+          <button
+            type="button"
+            disabled={loading || submitting || !accepted || !form}
+            onClick={() => void handleSubmit()}
+            style={{ background: "var(--accent, #5865f2)", color: "#fff" }}
+          >
+            {submitting ? "Submitting…" : "Submit"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
 }

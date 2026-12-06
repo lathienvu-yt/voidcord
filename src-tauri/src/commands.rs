@@ -262,9 +262,7 @@ pub async fn set_token(
         .voice_controls
         .generation
         .fetch_add(1, Ordering::SeqCst);
-    if let Some(voice_task) = state.voice_task.lock().await.take() {
-        voice_task.abort();
-    }
+    stop_voice_task(&state).await;
 
     rebuild_router(&state, &token).await;
 
@@ -2953,9 +2951,7 @@ pub async fn set_voice_state(
             .voice_controls
             .generation
             .fetch_add(1, Ordering::SeqCst);
-        if let Some(task) = state.voice_task.lock().await.take() {
-            task.abort();
-        }
+        stop_voice_task(&state).await;
     }
     state
         .router
@@ -3785,9 +3781,7 @@ pub async fn connect_voice(
         .generation
         .fetch_add(1, Ordering::SeqCst)
         + 1;
-    if let Some(task) = state.voice_task.lock().await.take() {
-        task.abort();
-    }
+    stop_voice_task(&state).await;
 
     let config = VoiceGatewayConfig {
         endpoint,
@@ -3849,14 +3843,24 @@ pub async fn disconnect_voice(state: State<'_, AppState>, app: AppHandle) -> Res
         .voice_controls
         .generation
         .fetch_add(1, Ordering::SeqCst);
-    if let Some(task) = state.voice_task.lock().await.take() {
-        task.abort();
-    }
+    stop_voice_task(&state).await;
     let _ = app.emit(
         "discord:voice_status",
         json!({ "status": "disconnected", "message": "Disconnected from voice" }),
     );
     Ok(())
+}
+
+async fn stop_voice_task(state: &AppState) {
+    let task = state.voice_task.lock().await.take();
+    if let Some(task) = task {
+        task.abort();
+        if let Err(error) = task.await {
+            if !error.is_cancelled() {
+                log::error!("Voice task failed while shutting down: {error}");
+            }
+        }
+    }
 }
 
 /// Open or close Webview Developer Tools (Console).

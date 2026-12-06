@@ -104,6 +104,9 @@ export function DiscordComponents({
       });
     } catch (error) {
       console.warn("Component interaction failed:", error);
+      if (String(error).includes("50009") && guildId) {
+        window.dispatchEvent(new CustomEvent("voidcord:member-verification-required", { detail: { guildId } }));
+      }
       onNotify?.(`Component interaction failed: ${String(error)}`);
     } finally {
       setBusyComponentId(null);

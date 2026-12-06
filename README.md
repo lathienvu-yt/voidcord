@@ -93,3 +93,9 @@ The voice implementation depends on [`cacophony`](https://crates.io/crates/cacop
 * Credentials and auth tokens are held strictly inside Rust process memory and are never exposed to local frontend persistent storage or client log outputs.
 * Rate limits, channel permissions, and age gates strictly adhere to the authenticated user identity without silent failover between sessions.
 * Local channel archives only capture messages visible during an active session.
+
+## Rust Diagnostics
+
+Debug builds include Rust `debug` logs by default. In release builds, the default level is `info`; set `VOIDCORD_LOG_LEVEL` to `debug` (or `trace`) before launching to include more internal diagnostics. Accepted values are `off`, `error`, `warn`, `info`, `debug`, and `trace`.
+
+`VOIDCORD_TRACE_NETWORK=1` additionally enables verbose Discord network payload tracing. Use it only when needed: payloads are redacted and bounded, but logs may still contain private message or account data.
