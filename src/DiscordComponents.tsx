@@ -104,10 +104,12 @@ export function DiscordComponents({
       });
     } catch (error) {
       console.warn("Component interaction failed:", error);
-      if (String(error).includes("50009") && guildId) {
-        window.dispatchEvent(new CustomEvent("voidcord:member-verification-required", { detail: { guildId } }));
+      const errorText = String(error);
+      if (errorText.includes("50009") || /channel verification level is too high/i.test(errorText)) {
+        onNotify?.("Server verification required: this server's verification level is blocking the interaction. Complete the required verification in Discord manually, then try again.");
+      } else {
+        onNotify?.(`Component interaction failed: ${errorText}`);
       }
-      onNotify?.(`Component interaction failed: ${String(error)}`);
     } finally {
       setBusyComponentId(null);
     }
