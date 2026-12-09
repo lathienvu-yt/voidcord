@@ -7062,3 +7062,10 @@ input, textarea { font-family: inherit; }
 .connections-actions .connections-unlink { color:var(--danger-color,#ed4245); }
 .connections-footnote { display:flex; align-items:flex-start; gap:7px; margin:16px 0 24px; color:var(--text-muted,#999); font-size:11px; }
 .connections-footnote svg { flex:0 0 auto; }
+
+
+/* 2026 Checkpoint response */
+.checkpoint-hero-mark { display:grid; place-items:center; width:76px; height:76px; border-radius:20px; background:rgba(130,120,220,.16); color:var(--accent-color,#a99bff); }
+.checkpoint-chip-list { display:flex; flex-wrap:wrap; gap:8px; }
+.checkpoint-chip { display:inline-flex; align-items:center; max-width:100%; padding:7px 10px; border:1px solid var(--border-color,#34363c); border-radius:8px; background:var(--panel-background,#202127); color:var(--text-normal,#eee); font-size:12px; overflow-wrap:anywhere; }
+@media (max-width:560px) { .checkpoint-hero-mark { width:56px; height:56px; border-radius:15px; } }
