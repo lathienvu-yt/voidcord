@@ -24,9 +24,9 @@ import { isObfuscatedChannel, mergeDiscordChannel, mergeDiscordChannelList } fro
 import { DiscordMarkdown } from "./DiscordMarkdown";
 import { DiscordEmbedView } from "./DiscordEmbedView";
 import { DiscordComponents } from "./DiscordComponents";
-import InteractionModal from "./InteractionModal";
-import SettingsMenu from "./SettingsMenu";
-import GuildSettings from "./GuildSettings";
+const InteractionModal = React.lazy(() => import("./InteractionModal"));
+const SettingsMenu = React.lazy(() => import("./SettingsMenu"));
+const GuildSettings = React.lazy(() => import("./GuildSettings"));
 import {
   deleteDeletedMessage, deleteEditedMessage, markCachedMessageDeleted, readArchivedMedia, readCachedAppData, readCachedDraft,
   readCachedMessages, readDeletedChannels, readDeletedMessages, readEditedMessages, writeArchivedMedia, writeCachedAppData,
@@ -9064,6 +9064,7 @@ export default function App() {
       )}
 
       {guildSettingsOpen && selectedGuild && (
+        <React.Suspense fallback={<div className="directory-empty">Loading server settings…</div>}>
         <GuildSettings
           guild={selectedGuild}
           channels={channels}
@@ -9071,6 +9072,7 @@ export default function App() {
           invoke={invoke}
           onClose={() => setGuildSettingsOpen(false)}
         />
+        </React.Suspense>
       )}
 
       {leaveServerConfirmOpen && selectedGuild && (
@@ -9158,6 +9160,7 @@ export default function App() {
               <button type="button" className={settingsTab === "discord" ? "active" : ""} onClick={() => setSettingsTab("discord")}>Discord</button>
             </div>
             {settingsTab === "discord" ? (
+              <React.Suspense fallback={<div className="settings-help">Loading Discord settings…</div>}>
               <SettingsMenu
                 embedded
                 initialTab={settingsMenuInitialTab}
@@ -9169,6 +9172,7 @@ export default function App() {
                 onToggleIgnore={toggleIgnoredUser}
                 onBlockUser={(userId, blocked) => void changeRelationship(userId, blocked ? "block" : "unblock")}
               />
+              </React.Suspense>
             ) : settingsTab === "account" ? (
               <div className="settings-options">
                 <label className="settings-option"><span><strong>Compact messages</strong><small>Reduce spacing between messages in chat.</small></span><input type="checkbox" checked={preferences.compactMessages} onChange={event => setPreferences(current => ({ ...current, compactMessages: event.target.checked }))} /></label>
@@ -10089,6 +10093,7 @@ export default function App() {
       )}
       {toast && <div key={toast.id} className={`toast ${toast.exiting ? "exiting" : ""}`} role="status" aria-live="polite">{toast.message}</div>}
       {interactionModal && (
+        <React.Suspense fallback={<div className="directory-empty">Loading interaction form…</div>}>
         <InteractionModal
           modal={interactionModal}
           onClose={() => setInteractionModal(null)}
@@ -10099,6 +10104,7 @@ export default function App() {
             setInteractionModal(null);
           }}
         />
+        </React.Suspense>
       )}
       {memberVerificationGuild && (
         <MemberVerificationModal
