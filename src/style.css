@@ -6,7 +6,7 @@
    VoidCord — Design Tokens
    ============================================================ */
 :root, .app {
-  font-family: var(--font-primary, 'Inter', sans-serif);
+  font-family: var(--font-primary, 'Whitney', 'gg sans', 'Inter', sans-serif);
 
   /* Core surfaces — purple-indigo shift */
   --bg-void:      var(--background-tertiary, #1a1626);
