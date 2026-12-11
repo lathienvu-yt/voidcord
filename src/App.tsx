@@ -33,13 +33,13 @@ import {
   writeCachedDraft, writeCachedMessages, writeDeletedChannel, writeDeletedMessage, DeletedChannelLog,
   DeletedMessageLog, EditedMessageLog, writeEditedMessage, readCachedCommands, writeCachedCommands,
 } from "./offlineCache";
-import { ReviewModal } from "./plugins/reviewDB/ReviewModal";
+const ReviewModal = React.lazy(() => import("./plugins/reviewDB/ReviewModal").then(module => ({ default: module.ReviewModal })));
 import { ReviewType } from "./plugins/reviewDB/entities";
 import { getStoredReviewDbToken, setStoredReviewDbToken } from "./plugins/reviewDB/reviewDbApi";
-import { PluginHub } from "./plugins/PluginHub";
-import QuestsStorePanel from "./QuestsStorePanel";
-import CheckpointPanel from "./CheckpointPanel";
-import ConnectionsPanel from "./ConnectionsPanel";
+const PluginHub = React.lazy(() => import("./plugins/PluginHub").then(module => ({ default: module.PluginHub })));
+const QuestsStorePanel = React.lazy(() => import("./QuestsStorePanel"));
+const CheckpointPanel = React.lazy(() => import("./CheckpointPanel"));
+const ConnectionsPanel = React.lazy(() => import("./ConnectionsPanel"));
 import "./style.css";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -7176,11 +7176,11 @@ export default function App() {
 
         {/* Friends and requests */}
         {isDmView && activeDmTab === "connections" ? (
-          <ConnectionsPanel />
+          <React.Suspense fallback={<div className="directory-empty">Loading connections…</div>}><ConnectionsPanel /></React.Suspense>
         ) : isDmView && activeDmTab === "checkpoint" ? (
-          <CheckpointPanel />
+          <React.Suspense fallback={<div className="directory-empty">Loading Checkpoint…</div>}><CheckpointPanel /></React.Suspense>
         ) : isDmView && (activeDmTab === "quests" || activeDmTab === "shop") ? (
-          <QuestsStorePanel mode={activeDmTab} />
+          <React.Suspense fallback={<div className="directory-empty">Loading {activeDmTab === "shop" ? "Shop" : "Quests"}…</div>}><QuestsStorePanel mode={activeDmTab} /></React.Suspense>
         ) : showingDirectory ? (
           <section className="directory-area">
             <header className="directory-header">
@@ -9419,7 +9419,7 @@ export default function App() {
                 <p className="settings-help">Changes are saved locally and apply immediately.</p>
               </div>
             ) : (
-              <PluginHub />
+              <React.Suspense fallback={<div className="settings-help">Loading plugin hub…</div>}><PluginHub /></React.Suspense>
             )}
             <div className="feature-modal-actions"><button type="button" onClick={() => setSettingsOpen(false)}>Done</button></div>
           </section>
@@ -9902,6 +9902,7 @@ export default function App() {
         </div>
       )}
       {reviewModalTarget && (
+        <React.Suspense fallback={<div className="directory-empty">Loading reviews…</div>}>
         <ReviewModal
           targetId={reviewModalTarget.id}
           targetName={reviewModalTarget.name}
@@ -9914,6 +9915,7 @@ export default function App() {
             if (user) void handleOpenMemberProfile(user);
           }}
         />
+        </React.Suspense>
       )}
       {rawMessage && (
         <div
