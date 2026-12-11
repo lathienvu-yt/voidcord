@@ -3,7 +3,7 @@ mod app {
     use gpui::{div, ease_in_out, prelude::*, px, rgb, size, Animation, AnimationExt, App, Application, Bounds, Context, Render, TitlebarOptions, Window, WindowBounds, WindowOptions};
     use std::time::Duration;
     use serde_json::Value;
-    use std::path::PathBuf;
+    use std::{path::PathBuf, sync::OnceLock};
     use voidcord_core::discord_router::{AccountIdentity, DiscordRouter, TokenManager};
 
     const BG: u32 = 0x17151e;
@@ -241,10 +241,26 @@ mod app {
         }
     }
 
+    fn discord_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+        static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+        if let Some(runtime) = RUNTIME.get() {
+            return Ok(runtime);
+        }
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_name("voidcord-gpui-async")
+            .build()
+            .map_err(|error| format!("Could not start Discord runtime: {error}"))?;
+        let _ = RUNTIME.set(runtime);
+        RUNTIME
+            .get()
+            .ok_or_else(|| "Discord runtime initialization failed.".to_owned())
+    }
+
     fn fetch_guilds() -> Result<(Account, Vec<Guild>), String> {
         let account = load_account()?;
-        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
-            .map_err(|e| format!("Could not start Discord runtime: {e}"))?;
+        let runtime = discord_runtime()?;
         let router = DiscordRouter::new(TokenManager::default());
         let response = runtime.block_on(router.rest_with_auth(Some(&account.token), AccountIdentity::Primary, reqwest::Method::GET, "users/@me/guilds", None))
             .map_err(|e| format!("Could not load Discord servers: {e}"))?;
