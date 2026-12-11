@@ -1,6 +1,6 @@
 # GPUI migration tracker
 
-The desktop migration is incremental. GPUI now has its own standalone Rust executable (`npm run gpui:experimental`); Tauri remains the stable desktop client until feature parity is reached. Android remains on the existing mobile branch.
+The desktop migration is incremental. Tauri and GPUI are now selectable UI backends in the same Rust application and distributable executable. Tauri remains the default until GPUI reaches feature parity. Android remains on the existing mobile branch.
 
 ## Porting rules
 
@@ -14,7 +14,7 @@ The desktop migration is incremental. GPUI now has its own standalone Rust execu
 
 | Feature | GPUI status | Notes |
 | --- | --- | --- |
-| Native window and app shell | Prototype + motion | Standalone GPUI binary, independent of the Tauri executable; native entrance and animated loading placeholders |
+| Native window and app shell | Prototype + motion | GPUI is embedded as an optional UI backend in the Tauri executable; native entrance and animated loading placeholders |
 | Shared Discord networking core | Extracted foundation | Existing `DiscordRouter` is now exposed through `voidcord-core`; both Tauri and GPUI depend on the same implementation |
 | Server rail | Live data foundation | Loads the active saved account and renders real guild initials; selecting a server fetches its channels |
 | Guild/channel selection | Live data foundation | Fetches guilds and channel lists through the shared DiscordRouter; selection is session-local |
