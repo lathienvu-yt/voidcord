@@ -1,6 +1,6 @@
 # VoidCord GPUI Desktop
 
-This crate contains the native GPUI desktop shell. It is embedded as a dependency of the desktop Rust application and can also be run through the dedicated experimental launch mode. It remains separate from the Android/mobile branch.
+This crate is the standalone native GPUI desktop application. It builds and runs independently of the Tauri desktop binary. It remains separate from the Android/mobile branch.
 
 ## Run (Windows)
 
@@ -16,7 +16,7 @@ From the repository root, launch the experimental mode through the normal VoidCo
 npm run gpui:experimental
 ```
 
-This starts the same Rust application binary with `--gpui-experimental`. The default launch (for example `npm run tauri dev`) remains the stable Tauri UI. You can also pass `--gpui-experimental` to a built `VoidCord.exe` manually.
+This builds and launches `gpui-desktop` directly; it does not compile or start the Tauri application. The stable Tauri UI remains available through `npm run tauri dev` while feature parity work continues.
 
 The first build compiles GPUI and its native dependencies and can take a while.
 
@@ -28,9 +28,9 @@ This is not feature parity and is not yet connected to Discord. The visible cont
 
 ## Architecture boundary
 
-The existing Tauri application remains the default stable desktop client. GPUI is opt-in via `--gpui-experimental`; the Android/mobile branch remains unchanged.
+The existing Tauri application remains the stable desktop client during migration. GPUI is a separate executable launched with `npm run gpui:experimental`; the Android/mobile branch remains unchanged.
 
-The current backend is not yet a standalone crate:
+The shared Discord router is exposed through `voidcord-core`, but most application services are still coupled to Tauri:
 - `discord_router.rs` is the strongest existing extraction candidate; it owns REST routing and credential-scoped request logic without importing Tauri.
 - `settings_proto.rs` is also independent of Tauri.
 - `commands.rs`, `cache.rs`, `gateway_ipc.rs`, `rpc.rs`, and `voice_gateway.rs` currently contain Tauri types, commands, event emission, or runtime integration and need adapters or refactoring before GPUI can call them directly.
