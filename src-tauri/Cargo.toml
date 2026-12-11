@@ -9,7 +9,6 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-voidcord-gpui-desktop = { path = "../gpui-desktop" }
 voidcord-core = { path = "../voidcord-core" }
 tauri = { version = "2", features = ["config-toml", "devtools"] }
 tauri-plugin-store = "2"
@@ -40,7 +39,6 @@ zeroize = "1"
 rocksdb = { version = "0.24", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
