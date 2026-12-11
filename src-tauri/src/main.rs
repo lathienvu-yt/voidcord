@@ -103,6 +103,34 @@ pub struct AppState {
 }
 
 fn main() {
+    // Keep one distributable executable while allowing the native GPUI shell
+    // to be selected at process startup. Tauri remains the default UI.
+    let mut args = std::env::args().skip(1);
+    let mut use_gpui = false;
+    while let Some(arg) = args.next() {
+        if arg == "--ui" && args.next().as_deref() == Some("gpui") {
+            use_gpui = true;
+            break;
+        }
+        if arg == "--ui=gpui" {
+            use_gpui = true;
+            break;
+        }
+    }
+
+    if use_gpui {
+        #[cfg(feature = "gpui-ui")]
+        {
+            voidcord_gpui_desktop::run();
+            return;
+        }
+        #[cfg(not(feature = "gpui-ui"))]
+        {
+            eprintln!("This VoidCord build does not include GPUI support. Rebuild with --features gpui-ui.");
+            std::process::exit(2);
+        }
+    }
+
     let default_panic_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {
         let thread = std::thread::current();
