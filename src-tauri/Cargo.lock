@@ -10,7 +10,6 @@ dependencies = [
  "cacophony",
  "cpal",
  "futures-util",
- "gpui",
  "iana-time-zone",
  "keyring",
  "log",
@@ -35,7 +34,6 @@ dependencies = [
  "url",
  "uuid",
  "voidcord-core",
- "voidcord-gpui-desktop",
  "windows-sys 0.61.2",
  "zeroize",
 ]
