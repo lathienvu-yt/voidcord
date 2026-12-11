@@ -10,13 +10,13 @@ Requirements:
 - The native build tools required by the GPUI 0.2.2 dependency
 - A working GPU driver
 
-From the repository root, launch the experimental mode through the normal VoidCord executable:
+From the repository root, launch the GPUI backend through the same VoidCord executable:
 
 ```powershell
 npm run gpui:experimental
 ```
 
-This builds and launches `gpui-desktop` directly; it does not compile or start the Tauri application. The stable Tauri UI remains available through `npm run tauri dev` while feature parity work continues.
+This builds the main `src-tauri` application with the GPUI backend included, then launches that same executable with `--ui gpui`. The stable Tauri UI remains the default through `npm run tauri dev` and can also be selected explicitly with `--ui tauri`.
 
 The first build compiles GPUI and its native dependencies and can take a while.
 
@@ -28,7 +28,7 @@ This is not feature parity and is not yet connected to Discord. The visible cont
 
 ## Architecture boundary
 
-The existing Tauri application remains the stable desktop client during migration. GPUI is a separate executable launched with `npm run gpui:experimental`; the Android/mobile branch remains unchanged.
+The existing Tauri application remains the stable desktop UI during migration. GPUI is a second UI backend selected at process startup in the same executable; the Android/mobile branch remains unchanged.
 
 The shared Discord router is exposed through `voidcord-core`, but most application services are still coupled to Tauri:
 - `discord_router.rs` is the strongest existing extraction candidate; it owns REST routing and credential-scoped request logic without importing Tauri.
@@ -40,7 +40,7 @@ Do not duplicate or rewrite the Discord gateway. The next milestone should extra
 
 ## Planned milestones
 
-1. **Native shell + opt-in launch mode** — this prototype.
+1. **Native shell + opt-in launch mode** — this prototype, selected with `--ui gpui` in the shared executable.
 2. **Shared core extraction** — isolate router, cache, settings, gateway lifecycle, and service state from Tauri-specific handles.
 3. **GPUI service adapter** — connect the native UI to the shared core with typed events and commands.
 4. **Feature migration** — accounts, guild/channel navigation, messages, uploads, notifications, settings, RPC, then voice and screenshare.
