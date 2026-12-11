@@ -1,6 +1,6 @@
 # GPUI migration tracker
 
-The desktop migration is incremental. Tauri remains the stable default; GPUI is opt-in with `--gpui-experimental` (or `npm run gpui:experimental` during development). Android remains on the existing mobile branch.
+The desktop migration is incremental. GPUI now has its own standalone Rust executable (`npm run gpui:experimental`); Tauri remains the stable desktop client until feature parity is reached. Android remains on the existing mobile branch.
 
 ## Porting rules
 
@@ -14,7 +14,7 @@ The desktop migration is incremental. Tauri remains the stable default; GPUI is 
 
 | Feature | GPUI status | Notes |
 | --- | --- | --- |
-| Native window and app shell | Prototype + motion | Standalone GPUI window with native entrance and animated loading placeholders |
+| Native window and app shell | Prototype + motion | Standalone GPUI binary, independent of the Tauri executable; native entrance and animated loading placeholders |
 | Shared Discord networking core | Extracted foundation | Existing `DiscordRouter` is now exposed through `voidcord-core`; both Tauri and GPUI depend on the same implementation |
 | Server rail | Live data foundation | Loads the active saved account and renders real guild initials; selecting a server fetches its channels |
 | Guild/channel selection | Live data foundation | Fetches guilds and channel lists through the shared DiscordRouter; selection is session-local |
@@ -48,7 +48,7 @@ The desktop migration is incremental. Tauri remains the stable default; GPUI is 
 2. Add older-message pagination and consume existing gateway message events without starting another gateway.
 3. Add account switching and refresh without duplicating token persistence.
 
-## Experimental launch
+## Standalone launch
 
 From the repository root:
 
@@ -62,4 +62,30 @@ Stable mode remains the default:
 npm run tauri dev
 ```
 
-The same Rust executable selects GPUI only when `--gpui-experimental` is present. No production default or mobile target is switched.
+The GPUI command builds `gpui-desktop` directly and does not compile the Tauri desktop crate. Tauri remains available as the stable client while the native implementation is brought to parity. No mobile target is switched.
+
+
+## Full desktop parity checklist
+
+The native shell is not a complete replacement yet. These groups must be migrated and regression-tested before the Tauri desktop UI can be retired:
+
+| Subsystem | Required native coverage | Status |
+| --- | --- | --- |
+| Account lifecycle | Password login, MFA, token/keyring storage, account switching, logout, multi-account roles | Not started |
+| Navigation | Guilds, folders, DMs, group DMs, channel categories, threads, forums, unread state, search/quick switcher | Partial: guild/channel navigation |
+| Messages | Markdown, embeds, components, attachments, reactions, edit/delete, reply/forward, polls, pagination, optimistic updates | Partial: basic REST history |
+| Gateway | Existing gateway lifecycle, reconnect/resume, message/presence/member/typing/voice events, IPC consumers | Not started |
+| Members and profiles | Member list/search, profiles, roles, relationships, ignore/block, user context actions | Partial: basic member list |
+| Friends and DMs | Friend requests, message requests, DM creation, group DM management, notifications | Not started |
+| Server administration | Guild settings, channel/role/member moderation, invites, join/create, verification and screening | Not started |
+| Settings | Client settings, Discord settings/proto sync, themes, privacy, notification preferences, guild folders | Not started |
+| Media and uploads | File picker, upload limits, image/video/audio viewers, media archive, drag/drop | Not started |
+| Voice and sharing | Voice gateway, device selection, controls, screen sources, screenshare, reconnect and teardown | Not started |
+| Presence and RPC | Custom status, game detection/activity, RPC listener and application state | Not started |
+| Local data | RocksDB cache, migration, drafts, deleted/edited message logs, export/import `.vcc`, ReplayCore | Not started |
+| Checkpoint and discovery | Checkpoint recap/loot, Quests, Store, connected accounts | Not started |
+| Extensions and reviews | Plugin Hub, ReviewDB badges/reviews, plugin settings | Not started |
+| Safety and reporting | Safety Hub, report reasons/flow, notification center, member verification UX | Not started |
+| Native integration | Single-instance behavior, menus, logs/console, OS notifications, startup/update packaging | Not started |
+
+A subsystem only moves to complete after its empty/loading/error states, persistence, permission handling, reconnect behavior, and keyboard/accessibility interactions are covered. Keep the Tauri implementation intact until the entire matrix is complete and the native executable has passed real-device regression testing.
