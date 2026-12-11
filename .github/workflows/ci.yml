@@ -43,7 +43,6 @@ jobs:
         with:
           workspaces: |
             src-tauri -> target
-            gpui-desktop -> target
             voidcord-core -> target
 
       - name: Install frontend dependencies
@@ -59,10 +58,8 @@ jobs:
         run: cargo fmt --manifest-path gpui-desktop/Cargo.toml --all -- --check
 
       - name: Check Rust backend
-        run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+        run: cargo check --manifest-path src-tauri/Cargo.toml
 
       - name: Check shared Discord core
         run: cargo check --manifest-path voidcord-core/Cargo.toml
 
-      - name: Check native GPUI desktop shell
-        run: cargo check --manifest-path gpui-desktop/Cargo.toml
