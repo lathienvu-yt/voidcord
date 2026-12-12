@@ -112,7 +112,7 @@ fn main() {
             use_gpui = true;
             break;
         }
-        if arg == "--ui=gpui" {
+        if arg == "--ui=gpui" || arg == "--gpui-experimental" {
             use_gpui = true;
             break;
         }
