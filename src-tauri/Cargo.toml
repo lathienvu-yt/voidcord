@@ -36,6 +36,7 @@ tauri-plugin-single-instance = "2.0" # Use version 2.0 matching your Tauri v2 se
 log = "0.4"
 keyring = "4.2.0"
 voidcord-gpui-desktop = { path = "../gpui-desktop", optional = true }
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit"], optional = true }
 zeroize = "1"
 rocksdb = { version = "0.24", default-features = false }
 
@@ -46,4 +47,4 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 [features]
 default = ["custom-protocol", "gpui-ui"]
 custom-protocol = ["tauri/custom-protocol"]
-gpui-ui = ["dep:voidcord-gpui-desktop"]
+gpui-ui = ["dep:voidcord-gpui-desktop", "dep:gpui"]
