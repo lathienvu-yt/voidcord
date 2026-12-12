@@ -1,6 +1,6 @@
 #[cfg(windows)]
 mod app {
-    use gpui::{div, ease_in_out, prelude::*, px, rgb, size, Animation, AnimationExt, App, Application, Bounds, Context, Render, TitlebarOptions, Window, WindowBounds, WindowOptions};
+    use gpui::{div, ease_in_out, font, prelude::*, px, rgb, size, Animation, AnimationExt, App, Application, Bounds, Context, FontStyle, FontWeight, Render, StyledText, StrikethroughStyle, TextRun, TitlebarOptions, UnderlineStyle, Window, WindowBounds, WindowOptions};
     use std::time::Duration;
     use serde_json::Value;
     use std::{path::PathBuf, sync::OnceLock};
@@ -342,15 +342,246 @@ mod app {
             .child(div().flex_1().text_size(px(12.0)).text_color(rgb(FG)).child(label))
     }
 
+    #[derive(Clone, Copy, Default)]
+    struct MarkdownStyle {
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        strike: bool,
+        spoiler: bool,
+        code: bool,
+        link: bool,
+    }
+
+    fn markdown_run(text: &str, style: MarkdownStyle) -> TextRun {
+        let mut face = if style.code { font("Consolas") } else { font("Inter") };
+        if style.bold { face.weight = FontWeight::BOLD; }
+        if style.italic { face.style = FontStyle::Italic; }
+        let color = if style.link { rgb(0x00a8fc) }
+            else if style.spoiler { rgb(0x252538) }
+            else if style.code { rgb(0xf0b9fc) }
+            else { rgb(FG) };
+        TextRun {
+            len: text.len(),
+            font: face,
+            color,
+            background_color: if style.spoiler { Some(rgb(0x252538)) } else if style.code { Some(rgb(0x11101a)) } else { None },
+            underline: if style.underline || style.link {
+                Some(UnderlineStyle { color: Some(if style.link { rgb(0x00a8fc) } else { rgb(FG) }), thickness: px(1.0), wavy: false })
+            } else { None },
+            strikethrough: if style.strike {
+                Some(StrikethroughStyle { color: Some(rgb(FG)), thickness: px(1.0) })
+            } else { None },
+        }
+    }
+
+    fn push_markdown_run(output: &mut String, runs: &mut Vec<TextRun>, value: &str, style: MarkdownStyle) {
+        if value.is_empty() { return; }
+        output.push_str(value);
+        runs.push(markdown_run(value, style));
+    }
+
+    fn parse_discord_inline(input: &str, output: &mut String, runs: &mut Vec<TextRun>, style: MarkdownStyle, depth: usize) {
+        if depth > 12 {
+            push_markdown_run(output, runs, input, style);
+            return;
+        }
+        let mut i = 0;
+        while i < input.len() {
+            let rest = &input[i..];
+
+            // Backslash escapes keep Discord's markdown delimiters literal.
+            if rest.starts_with('\\') {
+                if let Some(next) = rest[1..].chars().next() {
+                    if "*_~|`\\[]<>".contains(next) {
+                        let value = next.to_string();
+                        push_markdown_run(output, runs, &value, style);
+                        i += 1 + next.len_utf8();
+                        continue;
+                    }
+                }
+            }
+
+            // Links: render the label as a blue, underlined run. URLs are not executed.
+            if rest.starts_with('[') {
+                if let Some(label_end) = rest.find("](") {
+                    if let Some(url_end) = rest[label_end + 2..].find(')') {
+                        let label = &rest[1..label_end];
+                        let url = &rest[label_end + 2..label_end + 2 + url_end];
+                        if !url.is_empty() && !url.chars().any(char::is_whitespace) {
+                            let mut link_style = style;
+                            link_style.link = true;
+                            parse_discord_inline(label, output, runs, link_style, depth + 1);
+                            i += label_end + 2 + url_end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // Discord user, role, channel, and timestamp tokens.
+            if rest.starts_with('<') {
+                if let Some(end) = rest.find('>') {
+                    let token = &rest[..=end];
+                    let is_reference = token.starts_with("<@") || token.starts_with("<#") || token.starts_with("<t:");
+                    if is_reference {
+                        let mut reference_style = style;
+                        reference_style.link = true;
+                        push_markdown_run(output, runs, token, reference_style);
+                        i += end + 1;
+                        continue;
+                    }
+                }
+            }
+
+            let delimiters: [(&str, u8); 8] = [
+                ("***", 1), ("___", 1), ("**", 2), ("__", 3),
+                ("~~", 4), ("||", 5), ("`", 6), ("*", 7),
+            ];
+            let mut matched = false;
+            for (delimiter, kind) in delimiters {
+                if !rest.starts_with(delimiter) { continue; }
+                let inner_start = delimiter.len();
+                if let Some(close) = rest[inner_start..].find(delimiter) {
+                    if close == 0 { continue; }
+                    let inner = &rest[inner_start..inner_start + close];
+                    let mut nested = style;
+                    match kind {
+                        1 => { nested.bold = true; nested.italic = true; }
+                        2 => nested.bold = true,
+                        3 => nested.underline = true,
+                        4 => nested.strike = true,
+                        5 => nested.spoiler = true,
+                        6 => nested.code = true,
+                        7 => nested.italic = true,
+                        _ => {}
+                    }
+                    if kind == 6 {
+                        push_markdown_run(output, runs, inner, nested);
+                    } else {
+                        parse_discord_inline(inner, output, runs, nested, depth + 1);
+                    }
+                    i += inner_start + close + delimiter.len();
+                    matched = true;
+                    break;
+                }
+            }
+            if matched { continue; }
+
+            // Underscore italics are accepted only when they are not part of __underline__.
+            if rest.starts_with('_') && !rest.starts_with("__") {
+                if let Some(close) = rest[1..].find('_') {
+                    let inner = &rest[1..1 + close];
+                    if !inner.is_empty() {
+                        let mut nested = style;
+                        nested.italic = true;
+                        parse_discord_inline(inner, output, runs, nested, depth + 1);
+                        i += close + 2;
+                        continue;
+                    }
+                }
+            }
+
+            let ch = rest.chars().next().expect("valid UTF-8 boundary");
+            let value = ch.to_string();
+            push_markdown_run(output, runs, &value, style);
+            i += ch.len_utf8();
+        }
+    }
+
+    fn styled_discord_text(source: &str, base: MarkdownStyle) -> StyledText {
+        let mut rendered = String::new();
+        let mut runs = Vec::new();
+        parse_discord_inline(source, &mut rendered, &mut runs, base, 0);
+        if rendered.is_empty() {
+            rendered.push(' ');
+            runs.push(markdown_run(" ", base));
+        }
+        StyledText::new(rendered).with_runs(runs)
+    }
+
+    fn discord_markdown(content: &str) -> impl IntoElement {
+        let mut blocks = Vec::new();
+        let mut code_lines = Vec::new();
+        let mut in_code = false;
+        let mut code_language = String::new();
+
+        for line in content.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") {
+                if in_code {
+                    let code = code_lines.join("\n");
+                    let code_style = MarkdownStyle { code: true, ..Default::default() };
+                    blocks.push(div().w_full().px_3().py_2().rounded_sm().bg(rgb(0x11101a))
+                        .text_size(px(12.0)).child(styled_discord_text(&code, code_style)));
+                    code_lines.clear();
+                    in_code = false;
+                    code_language.clear();
+                } else {
+                    in_code = true;
+                    code_language = trimmed.trim_start_matches('`').trim().to_owned();
+                }
+                continue;
+            }
+            if in_code {
+                code_lines.push(line.to_owned());
+                continue;
+            }
+
+            if line.trim().is_empty() {
+                blocks.push(div().h(px(4.0)));
+                continue;
+            }
+
+            let (body, block_kind) = if let Some(rest) = trimmed.strip_prefix(">>> ") {
+                (rest.to_owned(), 2u8)
+            } else if let Some(rest) = trimmed.strip_prefix("> ") {
+                (rest.to_owned(), 2u8)
+            } else if let Some(rest) = trimmed.strip_prefix("### ") {
+                (rest.to_owned(), 3u8)
+            } else if let Some(rest) = trimmed.strip_prefix("## ") {
+                (rest.to_owned(), 4u8)
+            } else if let Some(rest) = trimmed.strip_prefix("# ") {
+                (rest.to_owned(), 5u8)
+            } else if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+                (format!("•  {rest}"), 1u8)
+            } else if trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit()) && trimmed.contains(". ") {
+                (trimmed.to_owned(), 1u8)
+            } else {
+                (line.to_owned(), 0u8)
+            };
+
+            let mut element = div().w_full().text_size(px(if block_kind >= 3 { 16.0 } else { 13.0 }))
+                .child(styled_discord_text(&body, MarkdownStyle { bold: block_kind >= 3, ..Default::default() }));
+            if block_kind == 2 {
+                element = element.pl(px(10.0)).border_l_2().border_color(rgb(0x4e5058));
+            }
+            blocks.push(element);
+        }
+
+        if in_code {
+            let code = code_lines.join("\n");
+            blocks.push(div().w_full().px_3().py_2().rounded_sm().bg(rgb(0x11101a))
+                .text_size(px(12.0)).child(styled_discord_text(&code, MarkdownStyle { code: true, ..Default::default() })));
+        }
+
+        div().w_full().flex().flex_col().gap_1().children(blocks)
+    }
+
     fn message_row(message: Message) -> impl IntoElement {
         let stamp = message.timestamp.get(0..16).unwrap_or(&message.timestamp).replace('T', " ");
+        let content = if message.content.is_empty() {
+            div().pl(px(40.0)).text_size(px(13.0)).text_color(rgb(MUTED)).child("[Attachment or embedded message]").into_any_element()
+        } else {
+            div().pl(px(40.0)).child(discord_markdown(&message.content)).into_any_element()
+        };
         div().w_full().flex().flex_col().gap_1().px_3().py_2().rounded_sm()
             .hover(|style| style.bg(rgb(0x25223a)))
             .child(div().flex().items_center().gap_2()
                 .child(div().w(px(32.0)).h(px(32.0)).rounded_full().flex().items_center().justify_center().bg(rgb(PANEL)).text_size(px(10.0)).text_color(rgb(ACCENT)).child(initials(&message.author)))
                 .child(div().flex().flex_col().gap_1().child(div().text_size(px(13.0)).text_color(rgb(FG)).child(message.author))
                 .child(div().text_size(px(10.0)).text_color(rgb(MUTED)).child(stamp))))
-            .child(div().pl(px(40.0)).text_size(px(13.0)).text_color(rgb(FG)).child(if message.content.is_empty() { "[Attachment or embedded message]".to_owned() } else { message.content }))
+            .child(content)
     }
 
     fn load_account() -> Result<Account, String> {
