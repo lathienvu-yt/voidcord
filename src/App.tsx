@@ -5889,6 +5889,8 @@ export default function App() {
   }, [mentionQuery, mentionUsers]);
   const showingDirectory = isDmView
     && (activeDmTab === "friends" || activeDmTab === "friend-requests" || activeDmTab === "message-requests" || activeDmTab === "notifications");
+  const showingUtilityPanel = isDmView
+    && (activeDmTab === "nitro" || activeDmTab === "shop" || activeDmTab === "quests" || activeDmTab === "checkpoint" || activeDmTab === "connections");
 
   useEffect(() => {
     try { localStorage.setItem("voidcord:recently-messaged", JSON.stringify(recentlyMessaged)); }
@@ -8583,7 +8585,7 @@ export default function App() {
                 </div>
               </aside>
             )}
-            {searchOpen && !showingDirectory && (
+            {searchOpen && !showingDirectory && !showingUtilityPanel && (
               <aside className="member-panel search-panel" aria-label="Search messages">
                 <div className="member-header search-panel-header">
                   <span>SEARCH MESSAGES</span>
@@ -8605,7 +8607,7 @@ export default function App() {
                 </div>
               </aside>
             )}
-            {memberOpen && !searchOpen && !showingDirectory && (
+            {memberOpen && !searchOpen && !showingDirectory && !showingUtilityPanel && (
           <aside className="member-panel">
             <div className="member-header">
               {isDmView && selectedChannel?.type === CHANNEL_TYPE_DM
