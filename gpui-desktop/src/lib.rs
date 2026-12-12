@@ -6,13 +6,16 @@ mod app {
     use std::{path::PathBuf, sync::OnceLock};
     use voidcord_core::discord_router::{AccountIdentity, DiscordRouter, TokenManager};
 
-    const BG: u32 = 0x17151e;
-    const PANEL: u32 = 0x201d29;
-    const HOVER: u32 = 0x302b3b;
-    const ACCENT: u32 = 0x8b7cf6;
-    const FG: u32 = 0xe9e5f2;
-    const MUTED: u32 = 0x9993a8;
-    const DIVIDER: u32 = 0x302c39;
+    const BG: u32 = 0x1e1b30;       // Tauri --bg-chat
+    const RAIL: u32 = 0x12101e;     // Tauri --bg-rail
+    const SIDEBAR: u32 = 0x17152a;  // Tauri --bg-sidebar
+    const PANEL: u32 = 0x252038;    // Tauri --bg-elevated
+    const INPUT: u32 = 0x13111f;    // Tauri --bg-input
+    const HOVER: u32 = 0x302b48;
+    const ACCENT: u32 = 0x5865f2;
+    const FG: u32 = 0xdcddde;
+    const MUTED: u32 = 0x72767d;
+    const DIVIDER: u32 = 0x343047;
 
     #[derive(Clone)]
     struct Guild { id: String, name: String }
@@ -180,29 +183,32 @@ mod app {
 
             div().size_full().flex().bg(rgb(BG)).text_color(rgb(FG))
                 .child(
-                    div().w(px(76.0)).h_full().flex().flex_col().items_center().py_3().gap_2().bg(rgb(PANEL))
-                        .child(div().w(px(44.0)).h(px(44.0)).flex().items_center().justify_center().rounded_sm().bg(rgb(ACCENT)).text_color(rgb(0xffffff)).child("V"))
+                    div().w(px(58.0)).h_full().flex().flex_col().items_center().py_2().gap_2().bg(rgb(RAIL))
+                        .child(div().w(px(40.0)).h(px(40.0)).flex().items_center().justify_center().rounded_full().bg(rgb(PANEL)).text_color(rgb(0xffffff)).text_size(px(18.0)).child("⌂"))
                         .child(div().h(px(8.0)))
                         .children(server_items)
                         .child(div().flex_1())
-                        .child(div().id("account-refresh").w(px(38.0)).h(px(38.0)).flex().items_center().justify_center().rounded_full().bg(rgb(HOVER)).text_size(px(10.0)).child(initials(&self.username)).hover(|style| style.bg(rgb(ACCENT))).on_click(cx.listener(|this, _, _, cx| this.load_guilds(cx))))
+                        .child(div().id("account-refresh").w(px(36.0)).h(px(36.0)).flex().items_center().justify_center().rounded_full().bg(rgb(ACCENT)).text_color(rgb(0xffffff)).text_size(px(10.0)).child(initials(&self.username)).hover(|style| style.bg(rgb(0x4752c4))).on_click(cx.listener(|this, _, _, cx| this.load_guilds(cx))))
                 )
                 .child(
-                    div().w(px(248.0)).h_full().flex().flex_col().bg(rgb(0x1c1924))
-                        .child(div().h(px(58.0)).w_full().flex().items_center().px_4().bg(rgb(PANEL)).child(server_name.clone()).child(div().flex_1()).child(div().id("server-refresh").px_2().py_1().rounded_sm().text_color(rgb(MUTED)).child("↻").hover(|style| style.bg(rgb(HOVER))).on_click(cx.listener(|this, _, _, cx| { if let Some(guild) = this.active_server.and_then(|i| this.guilds.get(i)) { let id = guild.id.clone(); this.load_channels(id.clone(), cx); this.load_members(id, cx); } }))).child("⌄"))
+                    div().w(px(228.0)).h_full().flex().flex_col().bg(rgb(SIDEBAR))
+                        .child(div().h(px(46.0)).w_full().flex().items_center().px_3().bg(rgb(SIDEBAR)).child(server_name.clone()).child(div().flex_1()).child(div().id("server-refresh").px_2().py_1().rounded_sm().text_color(rgb(MUTED)).child("↻").hover(|style| style.bg(rgb(HOVER))).on_click(cx.listener(|this, _, _, cx| { if let Some(guild) = this.active_server.and_then(|i| this.guilds.get(i)) { let id = guild.id.clone(); this.load_channels(id.clone(), cx); this.load_members(id, cx); } }))).child("⌄"))
                         .child(div().h(px(1.0)).w_full().bg(rgb(DIVIDER)))
-                        .child(div().px_3().py_3().text_size(px(10.0)).text_color(rgb(MUTED)).child("CHANNELS"))
+                        .child(div().px_3().py_3().text_size(px(10.0)).text_color(rgb(MUTED)).child("TEXT CHANNELS"))
                         .when(self.loading_channels, |el| el.child(status("Loading channels…")).child(skeleton()).child(skeleton()).child(skeleton()))
                         .when(self.channel_error.is_some(), |el| el.child(status(self.channel_error.clone().unwrap_or_default())))
                         .when(!self.loading_channels && self.channels.is_empty() && self.channel_error.is_none(), |el| el.child(status("No channels to display")))
                         .children(channel_items)
                         .child(div().flex_1())
                         .child(div().h(px(1.0)).w_full().bg(rgb(DIVIDER)))
-                        .child(div().px_3().py_3().text_size(px(10.0)).text_color(rgb(MUTED)).child("EXPERIMENTAL GPUI CLIENT"))
+                        .child(div().h(px(48.0)).w_full().flex().items_center().px_3().gap_2().bg(rgb(PANEL))
+                            .child(div().w(px(28.0)).h(px(28.0)).rounded_full().flex().items_center().justify_center().bg(rgb(ACCENT)).text_size(px(9.0)).text_color(rgb(0xffffff)).child(initials(&self.username)))
+                            .child(div().flex_1().text_size(px(11.0)).text_color(rgb(FG)).child(self.username.clone()))
+                            .child(div().text_size(px(12.0)).text_color(rgb(MUTED)).child("⚙")))
                 )
                 .child(
                     div().flex_1().h_full().flex().flex_col()
-                        .child(div().h(px(58.0)).w_full().flex().items_center().px_4().bg(rgb(PANEL))
+                        .child(div().h(px(46.0)).w_full().flex().items_center().px_4().bg(rgb(SIDEBAR))
                             .child(channel_icon(active_channel.map(|c| c.kind).unwrap_or(0)))
                             .child(div().w(px(8.0)))
                             .child(div().flex().flex_col().gap_1().child(channel_name.clone()).when(!channel_topic.is_empty(), |el| el.child(div().text_size(px(9.0)).text_color(rgb(MUTED)).child(channel_topic.clone()))))
@@ -218,20 +224,13 @@ mod app {
                                 .when(!self.loading_messages && self.message_error.is_none() && self.messages.is_empty() && !self.guilds.is_empty(), |el| el.child(status("No messages yet — start the conversation.")))
                                 .children(message_items)
                         )
-                        .child(div().h(px(64.0)).w_full().flex().items_center().px_4().bg(rgb(PANEL)).child(div().flex_1().px_3().py_3().rounded_sm().bg(rgb(BG)).text_size(px(12.0)).text_color(rgb(MUTED)).child("Message composer is the next slice…")))
+                        .child(div().h(px(68.0)).w_full().flex().items_center().px_4().bg(rgb(BG)).child(div().flex_1().px_4().py_3().rounded_sm().bg(rgb(INPUT)).text_size(px(13.0)).text_color(rgb(MUTED)).child(format!("Message #{}", channel_name))))
                 )
                 .child(
-                    div().w(px(224.0)).h_full().flex().flex_col().bg(rgb(0x1c1924))
-                        .child(div().h(px(58.0)).w_full().flex().items_center().px_3().bg(rgb(PANEL)).text_size(px(12.0)).child("CHANNEL DETAILS"))
+                    div().w(px(240.0)).h_full().flex().flex_col().bg(rgb(SIDEBAR))
+                        .child(div().h(px(46.0)).w_full().flex().items_center().px_3().bg(rgb(SIDEBAR)).text_size(px(11.0)).text_color(rgb(MUTED)).child(format!("MEMBERS — {}", self.members.len())))
                         .child(div().h(px(1.0)).w_full().bg(rgb(DIVIDER)))
-                        .child(div().px_3().py_3().text_size(px(13.0)).child(channel_name))
-                        .child(div().px_3().text_size(px(11.0)).text_color(rgb(MUTED)).child(server_name))
-                        .child(div().h(px(20.0)))
-                        .child(div().px_3().text_size(px(11.0)).text_color(rgb(MUTED)).child("ACCOUNT"))
-                        .child(div().px_3().py_2().text_size(px(12.0)).text_color(rgb(ACCENT)).child(self.username.clone()))
-                        .child(div().px_3().text_size(px(11.0)).text_color(rgb(MUTED)).child(format!("Guilds: {}", self.guilds.len())))
-                        .child(div().h(px(1.0)).w_full().bg(rgb(DIVIDER)))
-                        .child(div().px_3().py_3().text_size(px(11.0)).text_color(rgb(MUTED)).child(format!("MEMBERS · {}", self.members.len())))
+                        .child(div().px_3().py_3().text_size(px(10.0)).text_color(rgb(MUTED)).child("ONLINE — MEMBERS"))
                         .when(self.loading_members, |el| el.child(status("Loading members…")).child(skeleton()).child(skeleton()))
                         .when(self.member_error.is_some(), |el| el.child(status(self.member_error.clone().unwrap_or_default())))
                         .when(!self.loading_members && self.member_error.is_none() && self.members.is_empty(), |el| el.child(status("No members to show")))
@@ -337,20 +336,21 @@ mod app {
 
     fn member_row(member: Member) -> impl IntoElement {
         let label = member.nickname.unwrap_or_else(|| member.name.clone());
-        div().w_full().px_3().py_2().flex().items_center().gap_2()
+        div().w_full().h(px(36.0)).px_3().flex().items_center().gap_2()
             .hover(|style| style.bg(rgb(HOVER)))
-            .child(div().w(px(26.0)).h(px(26.0)).rounded_full().flex().items_center().justify_center().bg(rgb(HOVER)).text_size(px(9.0)).text_color(rgb(ACCENT)).child(initials(&label)))
+            .child(div().w(px(28.0)).h(px(28.0)).rounded_full().flex().items_center().justify_center().bg(rgb(PANEL)).text_size(px(9.0)).text_color(rgb(ACCENT)).child(initials(&label)))
             .child(div().flex_1().text_size(px(12.0)).text_color(rgb(FG)).child(label))
     }
 
     fn message_row(message: Message) -> impl IntoElement {
         let stamp = message.timestamp.get(0..16).unwrap_or(&message.timestamp).replace('T', " ");
         div().w_full().flex().flex_col().gap_1().px_3().py_2().rounded_sm()
-            .hover(|style| style.bg(rgb(0x211e2a)))
+            .hover(|style| style.bg(rgb(0x25223a)))
             .child(div().flex().items_center().gap_2()
-                .child(div().text_size(px(13.0)).text_color(rgb(ACCENT)).child(message.author))
-                .child(div().text_size(px(10.0)).text_color(rgb(MUTED)).child(stamp)))
-            .child(div().text_size(px(13.0)).text_color(rgb(FG)).child(if message.content.is_empty() { "[Attachment or embedded message]".to_owned() } else { message.content }))
+                .child(div().w(px(32.0)).h(px(32.0)).rounded_full().flex().items_center().justify_center().bg(rgb(PANEL)).text_size(px(10.0)).text_color(rgb(ACCENT)).child(initials(&message.author)))
+                .child(div().flex().flex_col().gap_1().child(div().text_size(px(13.0)).text_color(rgb(FG)).child(message.author))
+                .child(div().text_size(px(10.0)).text_color(rgb(MUTED)).child(stamp))))
+            .child(div().pl(px(40.0)).text_size(px(13.0)).text_color(rgb(FG)).child(if message.content.is_empty() { "[Attachment or embedded message]".to_owned() } else { message.content }))
     }
 
     fn load_account() -> Result<Account, String> {
@@ -381,9 +381,9 @@ mod app {
     }
 
     fn server_button(name: String, index: usize, selected: bool, cx: &mut Context<DesktopShell>) -> impl IntoElement {
-        div().id(("server", index)).w(px(44.0)).h(px(44.0)).flex().items_center().justify_center().rounded_sm()
-            .bg(rgb(if selected { ACCENT } else { HOVER })).text_color(rgb(FG)).child(initials(&name))
-            .hover(|style| style.bg(rgb(if selected { 0x9a8cff } else { 0x40394f })))
+        div().id(("server", index)).w(px(40.0)).h(px(40.0)).flex().items_center().justify_center().rounded_full()
+            .bg(rgb(if selected { ACCENT } else { PANEL })).text_color(rgb(FG)).text_size(px(12.0)).child(initials(&name))
+            .hover(|style| style.rounded_sm().bg(rgb(if selected { 0x4752c4 } else { HOVER })))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_server = Some(index);
                 if let Some(guild_id) = this.guilds.get(index).map(|guild| guild.id.clone()) {
@@ -401,8 +401,8 @@ mod app {
 
     fn channel_button(name: String, kind: u64, index: usize, selected: bool, cx: &mut Context<DesktopShell>) -> impl IntoElement {
         let icon = channel_icon(kind);
-        div().id(("channel", index)).w_full().px_3().py_2().flex().items_center().rounded_sm()
-            .bg(rgb(if selected { HOVER } else { 0x1c1924 })).text_size(px(13.0))
+        div().id(("channel", index)).w_full().h(px(34.0)).px_2().flex().items_center().rounded_sm()
+            .bg(rgb(if selected { 0x302b48 } else { SIDEBAR })).text_size(px(13.0))
             .text_color(rgb(if selected { FG } else { MUTED })).child(icon).child(div().w(px(8.0))).child(name)
             .hover(|style| style.bg(rgb(HOVER)))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -433,7 +433,7 @@ mod app {
     pub fn run() {
         Application::new().run(|cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
-            let titlebar = TitlebarOptions { title: Some("VoidCord · GPUI".into()), ..Default::default() };
+            let titlebar = TitlebarOptions { title: Some("VoidCord".into()), ..Default::default() };
             cx.open_window(
                 WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: Some(titlebar), show: true, focus: true, ..Default::default() },
                 |_, cx| cx.new(|_| DesktopShell::default()),
