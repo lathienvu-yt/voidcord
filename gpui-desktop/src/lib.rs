@@ -504,7 +504,6 @@ mod app {
         let mut blocks = Vec::new();
         let mut code_lines = Vec::new();
         let mut in_code = false;
-        let mut code_language = String::new();
 
         for line in content.lines() {
             let trimmed = line.trim_start();
@@ -516,10 +515,8 @@ mod app {
                         .text_size(px(12.0)).child(styled_discord_text(&code, code_style)));
                     code_lines.clear();
                     in_code = false;
-                    code_language.clear();
                 } else {
                     in_code = true;
-                    code_language = trimmed.trim_start_matches('`').trim().to_owned();
                 }
                 continue;
             }
@@ -570,11 +567,9 @@ mod app {
 
     fn message_row(message: Message) -> impl IntoElement {
         let stamp = message.timestamp.get(0..16).unwrap_or(&message.timestamp).replace('T', " ");
-        let content = if message.content.is_empty() {
-            div().pl(px(40.0)).text_size(px(13.0)).text_color(rgb(MUTED)).child("[Attachment or embedded message]").into_any_element()
-        } else {
-            div().pl(px(40.0)).child(discord_markdown(&message.content)).into_any_element()
-        };
+        let content = div().pl(px(40.0))
+            .when(message.content.is_empty(), |el| el.text_size(px(13.0)).text_color(rgb(MUTED)).child("[Attachment or embedded message]"))
+            .when(!message.content.is_empty(), |el| el.child(discord_markdown(&message.content)));
         div().w_full().flex().flex_col().gap_1().px_3().py_2().rounded_sm()
             .hover(|style| style.bg(rgb(0x25223a)))
             .child(div().flex().items_center().gap_2()
