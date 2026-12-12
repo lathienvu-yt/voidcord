@@ -35,7 +35,7 @@ pub fn append_logs(lines: &[String]) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "gpui-ui"))]
 mod windows {
     use super::{log_lines, VecDeque, LOG_SEQ};
     use gpui::{
@@ -290,12 +290,12 @@ mod windows {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "gpui-ui"))]
 pub fn toggle(app: &tauri::AppHandle) -> Result<(), String> {
     windows::toggle(app)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(all(windows, feature = "gpui-ui")))]
 pub fn toggle(_app: &tauri::AppHandle) -> Result<(), String> {
     Err("The GPUI Rust console is currently supported on Windows only".to_owned())
 }
